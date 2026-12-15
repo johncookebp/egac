@@ -1,0 +1,16 @@
+# Core RL & Deep Learning
+torch==2.4.1
+gymnasium[mujoco]==0.29.1
+mujoco==2.3.3
+numpy==2.2.6
+stable_baselines3==2.7.1
+tyro==1.0.3
+tensorboard==2.20.0
+
+# Statistical Aggregation & Plotting
+rliable==1.2.0
+pandas==2.3.3
+matplotlib==3.10.8
+
+# Optional Experiment Tracking (--track)
+wandb==0.23.1

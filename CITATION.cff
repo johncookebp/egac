@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite it as below."
+title: "Evolutionary Geometric Action Control (EGAC)"
+authors:
+  - family-names: "Cooke"
+    given-names: "John"
+    affiliation: "University of Bath"
+date-released: 2026-12-15
+license: "MIT"
+repository-code: "https://github.com/johncookebp/egac"
