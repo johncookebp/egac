@@ -211,3 +211,5 @@ videos/
 models/
 checkpoints/
 output/
+
+.idea/
