@@ -7,7 +7,7 @@ This repository includes and adapts code from the following open-source projects
 ## CleanRL (`cleanrl_utils/`, `algorithms/sac.py`, `algorithms/td3.py`)
 
 * Code in `cleanrl_utils/` is adapted from [CleanRL](https://github.com/vwxyzjn/cleanrl).
-* Code in `algorithms/sac.py` (and `algorithms/td3.py`, if present) is inspired by and adapted from [CleanRL](https://github.com/vwxyzjn/cleanrl).
+* Code in `algorithms/sac.py` and `algorithms/td3.py` is inspired by and adapted from [CleanRL](https://github.com/vwxyzjn/cleanrl).
 
 ```text
 MIT License
