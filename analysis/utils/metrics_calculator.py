@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 from rliable import metrics
 
+# Code written with some assistance from several outputs from Gemini version 3.1 Pro between dates 01/08/2026 and 01/12/2026
 
 def calculate_time_averaged_return(data_matrix):
   """

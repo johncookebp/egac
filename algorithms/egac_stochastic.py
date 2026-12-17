@@ -44,9 +44,7 @@ class Args:
     """whether to capture videos of the agent performances (check out `videos` folder)"""
 
     # Algorithm specific arguments
-    # env_id: str = "Hopper-v4"
     env_id: str = "Ant-v4"
-    # env_id: str = "Humanoid-v4"
     """the environment id of the task"""
     total_timesteps: int = 1000000
     """total timesteps of the experiments"""
@@ -79,17 +77,13 @@ class Args:
 
     # GAC Arguments
 
-    # action_radius is only applicable when use_gac_scale
+    # action_radius is only applicable when use_gac_scale is false.
     # Note action_radius in GAC's source code is based on the unscaled environments.
     # However, EGAC uses scaled environments, therefore here action_radius is set to 1.0 for all environments.
     action_radius: float = 1.0
     """the scaling radius for the spherical action space"""
     use_gac_scale: bool = True
     """whether to use GAC's adaptive scaling or not"""
-
-    # The following additional hyperparameters were used to make the algorithm training stable.
-    # The issues they are used to solve were not mentioned in Lin's paper. A later review of Lin's source
-    # code shows that Lin most solved these issues with a kappa regularisation component in the actor loss.
 
     # These hyperparameters determine whether and how to apply Lin's kappa regularisation
     use_gac_kappa_regularisation: bool = False
@@ -102,12 +96,7 @@ class Args:
     """GAC's max kappa for Lin's kappa regularisation loss."""
 
 
-    # Without the kappa regularisation, then kappa must be clamped in the actor and a temperature parameter used in
-    # the actor and critic.
-    # It was found that the raw kappa from the concentration head drove the loss function too much resulting in
-    # unbounded values of kappa and actor loss. alpha was added to regulate the contribution of kappa to the actor
-    # loss.
-    # These two parameters should be set to the same value. They are separated for the purpose of ablation studies.
+    # These two parameters should be set to the same value. They are separated for the purpose of testing their effect.
     actor_alpha: float = 0.05
     """Scaling parameter for scaling kappa so the Actor prioritizes Q-values."""
     critic_alpha: float = 0.05
@@ -121,9 +110,6 @@ class Args:
     #  none - no energy budget penalty is used
     #  l2 - driven by L2 norm
     #  spike_slab - using a spike and slab approach.
-    # Options:
-    # radius_penalty_type: str = "none"
-    # radius_penalty_type: str = "l2"
     radius_penalty_type: str = "spike_slab"
     """Which, if any, type of radius budget penalty to use."""
 
@@ -136,13 +122,8 @@ class Args:
 
     # EGAC Arguments
 
-    # The critic network can produce large 'hallucining' spikes
-    # that the CEM search will find and therefore hallucinate that a poor action is better than the actor's
-    # provided action. This was particularly noticed for the Humanoid task, it didn't appear to manifest for Ant.
     # Three different critic network architectures are provided for ablation study purposes
     # "standard" (ReLU/No Norm), "spectral" (SN), "feature_norm" (LayerNorm+SiLU)
-    # critic_architecture: str = "standard"
-    # critic_architecture: str = "spectral"
     critic_architecture: str = "feature_norm"
     """The critic architecture to use: 'standard','spectral' or 'feature_norm'."""
 
@@ -150,7 +131,6 @@ class Args:
     use_cem_search: bool = True
     """if toggled off, bypasses the evolutionary search (reverting to GAC)"""
 
-    # awd_tau: float = 4.0 # Humanoid
     awd_tau: float = 1.5 # Ant
     """temperature for the Advantage-Weighted Distillation (AWD). Lower = more aggressive CEM override."""
 
@@ -298,7 +278,7 @@ class NaiveSphericalCEM:
     self.damp_limit = damp_limit
     self.cem_tau = 0.95
 
-    # CEM momentum to prevent premature search collapse
+    # Optional CEM momentum
     self.momentum = momentum
 
     weights = torch.log((torch.tensor(parents, device=device) + 1) /
@@ -352,15 +332,13 @@ class NaiveSphericalCEM:
     # Update mu (the new mean direction)
     target_mu = sum_elites / xi_bar.clamp(min=1e-6)
 
-    # Apply momentum update
+    # Apply optional momentum update
     blended_mu = (self.momentum * self.mu) + ((1.0 - self.momentum) * target_mu)
     self.mu = blended_mu / torch.norm(blended_mu, dim=-1, keepdim=True).clamp(min=1e-6)
 
     # Update covariance matrix
     z = top_elites - self.mu.unsqueeze(1)
     weighted_var = torch.sum(self.weights * z * z, dim=1)
-    # Note: In GRAC's implementation they divided weighted_var by self.parents, however the weights are already
-    # normalised. This seems to cause a variance collapse.
     new_cov = (weighted_var / self.parents) + self.damp
     self.cov = new_cov
 
@@ -399,18 +377,16 @@ class vMFCEM:
     self.kappa_max = kappa_max
     self.fixed_kappa = fixed_kappa
 
-    # Initialize mean on the unit sphere
-    # Strip the radius out immediately so mu is a strict unit vector
+    # Initialise mean on the unit sphere
     self.mu = normalise(mu_init).clone()
 
-    # Initialize concentration parameter (kappa)
-    # Handle tensor-based kappa_init from the Actor
+    # Initialise concentration parameter (kappa)
     if isinstance(kappa_init, torch.Tensor):
       self.kappa = kappa_init.clone()
     else:
       self.kappa = torch.full((batch_size, 1), float(kappa_init), device=device)
 
-    # CEM momentum to prevent premature search collapse
+    # Optional CEM momentum
     self.momentum = momentum
 
     weights = torch.log((torch.tensor(parents, device=device) + 1) /
@@ -420,7 +396,7 @@ class vMFCEM:
 
   def ask(self):
     """
-    Generates candidates using Lin's O(d) Spherical Mixing.
+    Generates candidates using Lin's Spherical Mixing.
     """
     mu_expanded = self.mu.unsqueeze(1)
     kappa_expanded = self.kappa.unsqueeze(1)
@@ -459,7 +435,7 @@ class vMFCEM:
     # Update mu (the new mean direction)
     target_mu = sum_elites / xi_bar.clamp(min=1e-6)
 
-    # Apply momentum update
+    # Apply optional momentum update
     blended_mu = (self.momentum * self.mu) + ((1.0 - self.momentum) * target_mu)
     self.mu = blended_mu / torch.norm(blended_mu, dim=-1, keepdim=True).clamp(min=1e-6)
 
@@ -467,7 +443,7 @@ class vMFCEM:
       # Use Zhang's MLE to update kappa
 
       # Use a variance floor ensure that there is always some variance remaining.
-      # We apply a penalty to ensure xi_bar never reaches 1.0
+      # Apply a penalty to ensure xi_bar never reaches 1.0
       damp_penalty = 0.05  # Mathematically caps xi_bar at 0.95
       safe_xi_bar = xi_bar.clamp(min=1e-6, max=1.0 - damp_penalty)
 
@@ -476,7 +452,7 @@ class vMFCEM:
       xi_sq = safe_xi_bar ** 2
       new_kappa = (safe_xi_bar * d - safe_xi_bar * xi_sq) / (1.0 - xi_sq)
 
-      # We update kappa dynamically!
+      # Update kappa dynamically
       # Clamped to max to prevent PyTorch NaN errors in the sampler.
       self.kappa = new_kappa.clamp(1e-6, self.kappa_max)
 
@@ -516,11 +492,10 @@ def make_cem(args, action_dim, mean_action, device):
         )
 
 
-# ALGO LOGIC: initialize agent here:
 class BaseQNetwork(nn.Module):
   def apply_orthogonal_init(self):
     """
-    Applies orthogonal initialization to the network.
+    Applies orthogonal initialisation to the network.
     """
     for m in self.modules():
       if isinstance(m, nn.Linear):
@@ -658,8 +633,6 @@ class EGACActor(nn.Module):
     raw_kappa = self.fc_kappa(hidden)
     if not self.use_gac_kappa_regularisation:
       # Clamp kappa between 0.0 and 5.0
-      # Lin mentions that empirically kappa remains in [0,5] however this was not found with the loss function from
-      # the paper. Therefore, clamping of kappa is required.
       kappa = raw_kappa.clamp(0.0, 5.0)
     else:
       # Later examination of Lin's source code shows that a regularisation terms for kappa is applied to the loss function.
@@ -679,8 +652,6 @@ class EGACActor(nn.Module):
 
   def get_action(self, x):
     raw_dir, kappa, r = self(x)
-
-    # Direction Mapping, normalised to unit sphere.
     mu_unit = normalise(raw_dir)
 
     # Spherical Noise
@@ -744,7 +715,6 @@ if __name__ == "__main__":
         "|param|value|\n|-|-|\n%s" % ("\n".join([f"|{key}|{value}|" for key, value in vars(args).items()])),
     )
 
-    # TRY NOT TO MODIFY: seeding
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -801,37 +771,30 @@ if __name__ == "__main__":
 
     actor_loss = gac_loss = guide_loss = kappa = kappa_penalty = cos_sim_value = None
 
-    # TRY NOT TO MODIFY: start the game
     obs, _ = envs.reset(seed=args.seed)
     for global_step in range(args.total_timesteps):
-        # ALGO LOGIC: put action logic here
         if global_step < args.learning_starts:
           # Generate pure random Gaussian noise for all envs
           raw_noise = np.random.randn(envs.num_envs, np.prod(envs.single_action_space.shape))
 
-          # Project onto the unit sphere (L2 Normalisation)
+          # Project onto the unit sphere
           norms = np.linalg.norm(raw_noise, axis=1, keepdims=True)
           actions_unit = raw_noise / np.clip(norms, a_min=1e-6, a_max=None)
 
           # Apply the correct scale based on whether to use adaptive magnitude scaling or fixed radius
           if args.use_gac_scale:
-            # Query the untrained Actor for its randomly initialized hyper-ellipsoid scale
             with torch.no_grad():
               _, _, _, r = actor.get_action(torch.Tensor(obs).to(device))
             env_actions = inscribe_actions(torch.Tensor(actions_unit).to(device), r).detach().cpu().numpy()
           else:
-            # Apply the fixed scalar radius
             env_actions = np.clip(actions_unit * args.action_radius, -1.0, 1.0)
 
         else:
-          # Get fully scaled and inscribed actions directly from the trained GAC Actor
           env_actions_tensor, _, _, _ = actor.get_action(torch.Tensor(obs).to(device))
           env_actions = env_actions_tensor.detach().cpu().numpy()
 
-        # TRY NOT TO MODIFY: execute the game and log data.
         next_obs, rewards, terminations, truncations, infos = envs.step(env_actions)
 
-        # TRY NOT TO MODIFY: record rewards for plotting purposes
         if "final_info" in infos:
             for info in infos["final_info"]:
                 if info is not None:
@@ -840,24 +803,21 @@ if __name__ == "__main__":
                     writer.add_scalar("charts/episodic_length", info["episode"]["l"], global_step)
                     break
 
-        # TRY NOT TO MODIFY: save data to reply buffer; handle `final_observation`
         real_next_obs = next_obs.copy()
         for idx, trunc in enumerate(truncations):
             if trunc:
                 real_next_obs[idx] = infos["final_observation"][idx]
         rb.add(obs, real_next_obs, env_actions, rewards, terminations, infos)
 
-        # TRY NOT TO MODIFY: CRUCIAL step easy to overlook
         obs = next_obs
 
-        # ALGO LOGIC: training.
         if global_step > args.learning_starts:
             data = rb.sample(args.batch_size)
             with torch.no_grad():
                 next_state_actions, next_state_kappa, next_mu, next_r = actor.get_action(data.next_observations)
 
                 if args.smooth_target:
-                  # Angular target policy smoothing
+                  # Geometric target policy smoothing
                   # Use Lin's spherical mixing approach to add spherical noise.
                   # Use kappa from actor but limit it to 1.0 (sigmoid(1) = 0.73)
                   # This applies a floor to the variance so that it never collapses to a single point.
@@ -870,8 +830,6 @@ if __name__ == "__main__":
 
                   valid_next_actions = inscribe_actions(smoothed_unit, next_r)
                 else:
-                  # Strict Lin (2025): Raw deterministic evaluation ---
-                  # No smoothing, no bounds. Relies purely on the policy.
                   valid_next_actions = next_state_actions
 
                 qf1_next_target = qf1_target(data.next_observations, valid_next_actions)
@@ -886,7 +844,6 @@ if __name__ == "__main__":
             qf2_loss = F.mse_loss(qf2_a_values, next_q_value)
             qf_loss = qf1_loss + qf2_loss
 
-            # optimize the model
             q_optimizer.zero_grad()
             qf_loss.backward()
             q_optimizer.step()
@@ -899,8 +856,6 @@ if __name__ == "__main__":
                       # EGAC Perform a CEM search for a 'better' action.
                         with torch.no_grad():
                             # Inscribe the Actor's intent within the hypercube
-                            # We need to make sure that Actor's intent is within the MuJoCo hypercube
-                            # to prevent critic hallucination from unrealistic action.
                             scaled_mean_action = inscribe_actions(mean_action, r)
 
                             # Get baseline Q-value of the Actor's intent
@@ -921,7 +876,6 @@ if __name__ == "__main__":
                                 ).reshape(-1, np.prod(envs.single_observation_space.shape))
 
                                 # Scale the candidates for the critic
-                                # Expand 'r' from [batch, dim] -> [batch, pop_size, dim] -> [batch * pop_size, dim]
                                 r_expanded = r.unsqueeze(1).expand(-1, cem.pop_size, -1).reshape(-1, r.shape[-1])
 
                                 # Dynamic inscribe the candidate actions within the hypercube
@@ -938,35 +892,26 @@ if __name__ == "__main__":
                                     q_cands = torch.minimum(q1_cands, q2_cands).squeeze(-1)
 
                                 # Tell CEM the scores and update distribution
-                                # Note: We pass the unit 'candidates' back to the CEM
-                                # so it maintains its strict spherical geometry!
                                 best_cem_action, best_cem_q = cem.tell(q_cands, candidates)
 
                             # Calculate per-Sample CEM advantage
                             batch_cem_advantage = best_cem_q - actor_q
 
                             # Verify monotonic improvement
-                            # Only trust the CEM if it actually found a higher peak
                             improved_mask = batch_cem_advantage > 0
-                            # Create the final guided target
                             guided_target = torch.where(improved_mask.unsqueeze(1), best_cem_action, mean_action)
 
                             # Diagnostic: calculate how much better the CEM candidates are.
                             cem_advantage = batch_cem_advantage.mean().item()
 
                             # Advantage Weighted Distillation (AWD)
-                            # Only apply weights to positive advantages.
-                            # Formula: clamp(exp(A_cem / tau) - 1, 0, 1)
                             positive_adv = torch.clamp(batch_cem_advantage, min=0.0)
                             awd_weights = torch.clamp(torch.exp(positive_adv / args.awd_tau) - 1.0, min=0.0, max=1.0)
 
                         # Guided Loss
-                        # Calculate Cosine Loss (1.0 means perfectly opposite, 0.0 means perfectly aligned)
-                        # Use the mean across the batch
                         cos_sim = F.cosine_similarity(mean_action, guided_target, dim=-1)
                         cos_sim_value = cos_sim.mean().item()
 
-                        # Guide loss is heavily weighted for large advantages, and 0 for no advantage
                         guide_loss = (awd_weights * (1.0 - cos_sim)).mean()
                         current_xi_bar = getattr(cem, 'current_xi_bar', 0.0)
                     else:
@@ -980,7 +925,6 @@ if __name__ == "__main__":
 
                     if args.use_gac_scale:
                         # Apply the energy budget for control effort penalisation.
-                        # Penalize the network for inflating the radius to prevent Q-exploitation.
                         if args.radius_penalty_type == "spike_slab":
                             epsilon = 0.1  # Width of the 'Spike'
                             r_penalty = args.sparsity_lambda * torch.log(1.0 + (torch.abs(r) / epsilon)).mean()
@@ -992,10 +936,6 @@ if __name__ == "__main__":
                         r_penalty = 0.0
 
                     # Whether to use Lin's GAC kappa regularisation
-                    # The GAC paper doesn't describe the kappa regularisation technique found in the GAC source code
-                    # For ablation purposes the GAC source code's kappa regularisation is included here.
-                    # This prevents the actor prioritising kappa over Q-values.
-                    # When this is used then the actor_alpha should be set to 1.0
                     if args.use_gac_kappa_regularisation:
                       kappa_penalty = actor.gac_kappa_regularisation(kappa)
                     else:
@@ -1074,14 +1014,11 @@ if __name__ == "__main__":
 
             while len(completed_envs) < args.num_eval_episodes:
                 with torch.no_grad():
-                  # Pass observation to actor, grab ONLY the deterministic mean
                     _, _, mu, r  = actor.get_action(torch.Tensor(obs_eval).to(device))
                     deterministic_action = inscribe_actions(mu.cpu(), r.cpu()).numpy()
 
-                # Step the evaluation environment with the mean action
                 obs_eval, _, term_eval, trunc_eval, info_eval = envs_eval.step(deterministic_action)
 
-                # Check for completed episodes using Gymnasium API
                 if "final_info" in info_eval:
                     for i, item in enumerate(info_eval["final_info"]):
                         if item is not None and "episode" in item and i not in completed_envs:
@@ -1097,7 +1034,7 @@ if __name__ == "__main__":
     writer.close()
 
     # Save the Model
-    print(f"\n💾 Saving final Actor model...")
+    print(f"\nSaving final Actor model...")
     checkpoint = {
         'model_state_dict': actor.state_dict(),
         'qf1_state_dict': qf1.state_dict(),

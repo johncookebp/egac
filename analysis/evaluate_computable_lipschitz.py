@@ -15,6 +15,8 @@ from pathlib import Path
 from algorithms.egac import EGACActor
 from algorithms.td3 import Actor as TD3Actor
 
+# Code written with some assistance from several outputs from Gemini version 3.1 Pro between dates 01/08/2026 and 01/12/2026
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 ENVIRONMENTS = [

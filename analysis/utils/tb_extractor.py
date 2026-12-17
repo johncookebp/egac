@@ -9,6 +9,8 @@ from tensorboard.backend.event_processing import event_accumulator
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from tensorboard.util import tensor_util
 
+# Code written with some assistance from several outputs from Gemini version 3.1 Pro between dates 01/08/2026 and 01/12/2026
+
 SIZE_GUIDANCE = {
   event_accumulator.SCALARS: 0,
   event_accumulator.TENSORS: 0,

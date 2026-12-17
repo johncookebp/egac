@@ -4,6 +4,7 @@
 import os
 import pandas as pd
 
+# Code written with some assistance from several outputs from Gemini version 3.1 Pro between dates 01/08/2026 and 01/12/2026
 
 def save_performance_benchmark_table(all_envs_summary_df, output_dir, table_label="tab:main_benchmark_results",
                                      table_caption="Main Benchmark Performance"):

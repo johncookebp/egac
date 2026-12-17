@@ -12,6 +12,8 @@ from utils.plotter import (
 from utils.latex_generator import save_egac_variants_table
 from pathlib import Path
 
+# Code written with some assistance from several outputs from Gemini version 3.1 Pro between dates 01/08/2026 and 01/12/2026
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 ENVIRONMENTS = [

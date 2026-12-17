@@ -152,7 +152,6 @@ class vMFCEM:
     self.mu = normalise(mu_init).clone()
     self.kappa = torch.full((batch_size, 1), float(kappa_init), device=device)
 
-    # Standard CEM/CMA-ES logarithmic rank-weights (normalised to sum to 1)
     weights = torch.log(
       (torch.tensor(parents, device=device) + 1)
       / torch.arange(1, parents + 1, device=device)
